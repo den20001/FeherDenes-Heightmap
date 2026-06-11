@@ -1,4 +1,11 @@
 Lépések:
 1) Fájl beolvasása, megfelelő intervallumra hozás
-2) pixelenként kiszámítani a gradienseket (p(x,y) és q(x,y))
+2) pixelenként kiszámítani a gradienseket (p(x,y) és q(x,y)). Ezt lehet párhuzamosítani.
 3) Cél olyan h magasságfüggvényt keresni, hogy (hx-p)^2+(hy-q)^2 integrálja, azaz h négyzetes eltérése minimális
+A*h = b Poisson rendszer felállítása.
+- A mátrix:=pixelek relációi, szomszédos pixelek 1, saját pixel -4, ritka mátrix.
+- h: magasságfüggvény, ezt keressük
+- b:= ∂x/∂p​ + ∂y/∂q​, gyakorlatban (p(i,j)-p(i-1,j))+(q(i,j)-q(i,j-1)). Széleknél ez nem biztos lehetséges, i és i-1 helyett i+1 és i-vel számolunk (j hasonlóan).
+4) megoldani ezt az egyenletrendszert. Ezt a feladat engedi GPU könyvtárak segítségével
+5) h bármilyen számokat tartalmazhat, megfelelő intervallumra kell őket hozni. Ehhez megkeressük h minimumár, maximumár, és lineáris transzformáljuk 0-1 intervallumra. Ezt lehet párhuzamosítani (mind a maximum és minimum érték keresését, mind a pixelenkénti transzformációt)
+6) kirajzoljuk az eredményt, remélhetőleg helyes
