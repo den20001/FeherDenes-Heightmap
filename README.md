@@ -1,6 +1,6 @@
 Lépések:
 1) Fájl beolvasása, megfelelő intervallumra hozás
-2) pixelenként kiszámítani a gradienseket (p(x,y) és q(x,y)). Ezt lehet párhuzamosítani.
+2) pixelenként kiszámítani a gradienseket (p(x,y) és q(x,y)). Ezt könnyű párhuzamosítani, mivel milliószor kell megtenni, de minden pixelre egyszerű, egymástól független műveletet kell elvégezni.
 
 cuBLAS megoldás:
 3) Cél olyan h magasságfüggvényt keresni, hogy (hx-p)^2+(hy-q)^2 integrálja, azaz h négyzetes eltérése minimális
@@ -8,8 +8,10 @@ A*h = b Poisson rendszer felállítása.
 - A mátrix:=pixelek relációi, szomszédos pixelek 1, saját pixel -4, ritka mátrix. Széleken nem elérhető mind a 4 szomszéd
 
 PROBLÉMA!
-a mátrix ha pl. 1000\*1000px méretű képet adunk, már 1,000,000\*1,000,000 integer lesz, ami terabyte-os nagyságrend direkt megoldáshoz eltárolni. Ezt nyilvánvalóan nem tudjuk se létrehozni, se tárolni
-helyette: előszöt megoldjuk a problémát egy kisebb részére a képnek, majd rekurzívan összeegyeztetük a szomszédos részeket
+A mátrix ha pl. 1000\*1000px méretű képet adunk, már 1,000,000\*1,000,000 integer lesz, ami terabyte-os nagyságrend. Ezt nyilvánvalóan nem tudjuk se létrehozni, se tárolni.
+
+Helyette: cuSPARSE és cuBLAS segítségével egy ritka A mátrixot hozunk létre, amit CSR (Compressed Sparse Row)-ként tárolunk
+
 - h: magasságfüggvény, ezt keressük
 - b:= ∂x/∂p​ + ∂y/∂q​, gyakorlatban (p(i,j)-p(i-1,j))+(q(i,j)-q(i,j-1)). Széleknél ez nem biztos lehetséges, i és i-1 helyett i+1 és i-vel számolunk (j hasonlóan).
 4) megoldani ezt az egyenletrendszert. Ezt a feladat engedi GPU könyvtárak segítségével
