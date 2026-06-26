@@ -9,75 +9,109 @@
 #include <cusparse.h>
 #include <cusolverSp.h>
 #include <vector>
+#define STB_IMAGE_IMPLEMENTATION
+#include "stb_image.h"
 
-// Solve a tiny SPD Poisson-like system
+__global__ void setVectors(const unsigned char* dimg, int w, int h, int c, int* dARowPtr, int* dAColInd, float* dAVal, float* dB, float* dH) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    int y = idx / w;
+    int x = idx % w;
+    //dARowPtr beállítása
+    if (y < h && x < w && idx < w*h) {
+        dARowPtr[idx+1] = 4 * (idx + 1);
+        if (y == 0) dARowPtr[idx+1] -= (x+1 + 1);
+        else if (y == h - 1) dARowPtr[idx+1] -= (w + 2)+(y*2)+ (x + 1 + 1);
+        else {
+            dARowPtr[idx+1] -= (w + 2) + (y * 2);
+            if (x == 0) dARowPtr[idx + 1] += 1;
+        }
+        if (x == w - 1) dARowPtr[idx+1] -= 1;
+    }
+    //dAColInd beállítása
+    int hi = dARowPtr[idx + 1];
+
+}
+
+
 int main() {
 
-    cusolverSpHandle_t solver;
-    cusolverSpCreate(&solver);
+    
+
+    //Nomralmap beolvasása
+    int w, h, c;
+    unsigned char* img = stbi_load("image.png", &w, &h, &c, 0);
+
+    if (!img) {
+        std::cout << "Kép betöltése sikertelen" << std::endl;
+        return 1;
+    }
+    stbi_image_free(img);
+    int n = w*h;
+    int nnz = 5*n-(2*h+2*w);
+
+    //Lefoglaljuk a memóriát a mátrixoknak és vektoroknak
+    std::vector<int> hARowPtr;
+    hARowPtr.resize(n + 1);
+    hARowPtr[0] = 0;
+    std::vector<int> hAColInd;
+    hAColInd.resize(nnz);
+    std::vector<float> hAVal;
+    hAVal.resize(nnz);
+
+    std::vector<float> hB;
+    hB.resize(n);
+    std::vector<float> hH;
+    hH.resize(n);
 
     // -----------------------------
-    // Example matrix (SPD)
-    // 4x4 Poisson-like system
-    //
-    // A =
-    // [ 4 -1  0 -1 ]
-    // [-1  4 -1  0 ]
-    // [ 0 -1  4 -1 ]
-    // [-1  0 -1  4 ]
+    // Device memória lefoglalása és másolása
     // -----------------------------
+    int* dARowPtr, * dAColInd;
+    float* dAVal, * dB, * dH;
+    unsigned char* dimg;
+    
 
-    const int n = 4;
-    const int nnz = 12;
-
-    std::vector<int> hRowPtr = { 0, 3, 6, 9, 12 };
-    std::vector<int> hColInd = {
-        0,1,3,
-        0,1,2,
-        1,2,3,
-        0,2,3
-    };
-
-    std::vector<float> hVal = {
-        4,-1,-1,
-        -1,4,-1,
-        -1,4,-1,
-        -1,-1,4
-    };
-
-    std::vector<float> hB = { 1,2,3,4 };
-    std::vector<float> hX = { 0,0,0,0 };
-
-    // -----------------------------
-    // Device memory
-    // -----------------------------
-    int* dRowPtr, * dColInd;
-    float* dVal, * dB, * dX;
-
-    cudaMalloc(&dRowPtr, (n + 1) * sizeof(int));
-    cudaMalloc(&dColInd, nnz * sizeof(int));
-    cudaMalloc(&dVal, nnz * sizeof(float));
+    cudaMalloc(&dimg, n * c*sizeof(unsigned char));
+    cudaMalloc(&dARowPtr, (n + 1) * sizeof(int));
+    cudaMalloc(&dAColInd, nnz * sizeof(int));
+    cudaMalloc(&dAVal, nnz * sizeof(float));
     cudaMalloc(&dB, n * sizeof(float));
-    cudaMalloc(&dX, n * sizeof(float));
+    cudaMalloc(&dH, n * sizeof(float));
 
-    cudaMemcpy(dRowPtr, hRowPtr.data(), (n + 1) * sizeof(int), cudaMemcpyHostToDevice);
-    cudaMemcpy(dColInd, hColInd.data(), nnz * sizeof(int), cudaMemcpyHostToDevice);
-    cudaMemcpy(dVal, hVal.data(), nnz * sizeof(float), cudaMemcpyHostToDevice);
-    cudaMemcpy(dB, hB.data(), n * sizeof(float), cudaMemcpyHostToDevice);
+    cudaMemcpy(dimg, img, n*c*sizeof(unsigned char), cudaMemcpyHostToDevice);
+
+    // -----------------------------
+    // A mátrix, illetve b vektor kiszámítása
+    // -----------------------------
+
+    int threadsPerBlock = 256;
+    int numBlocks = (n + threadsPerBlock - 1) / threadsPerBlock;
+    setVectors << <numBlocks, threadsPerBlock >> > (dimg, w, h, c, dARowPtr, dAColInd, dAVal, dB, dH);
+    cudaMemcpy(hARowPtr.data(), dARowPtr, (n + 1) * sizeof(int), cudaMemcpyDeviceToHost);
+    for (int i = 0; i <= n; i++) {
+        std::cout << hARowPtr[i] <<" " << i << std::endl;
+    }
+
+    return 0;
+    /*
 
     // -----------------------------
     // cuSOLVER beálllítások
     // -----------------------------
-    //cusolverSpSetStream(solver, 0);
+
+    cusolverSpHandle_t solver;
+    cusolverSpCreate(&solver);
+
+    cusolverSpSetStream(solver, 0);
 
     cusparseMatDescr_t descrA;
     cusparseCreateMatDescr(&descrA);
-    /*
+    
     cusparseSetMatType(descrA, CUSPARSE_MATRIX_TYPE_GENERAL);
-    cusparseSetMatIndexBase(descrA, CUSPARSE_INDEX_BASE_ZERO);*/
+    cusparseSetMatIndexBase(descrA, CUSPARSE_INDEX_BASE_ZERO);
 
     // -----------------------------
-    // DIRECT SOLVE
+    // LER megoldása
     // -----------------------------
     int singularity = 0;
 
@@ -97,16 +131,16 @@ int main() {
     );
 
     // -----------------------------
-    // Copy result
+    // Megoldás visszamásolása Host-ra
     // -----------------------------
-    cudaMemcpy(hX.data(), dX, n * sizeof(float), cudaMemcpyDeviceToHost);
+    cudaMemcpy(hH.data(), dX, n * sizeof(float), cudaMemcpyDeviceToHost);
 
     std::cout << "Solution x:\n";
     for (int i = 0; i < n; i++) {
-        std::cout << hX[i] << "\n";
+        std::cout << hH[i] << "\n";
     }
 
-    // cleanup
+    // lefoglalt címek felszabadítása
     cudaFree(dRowPtr);
     cudaFree(dColInd);
     cudaFree(dVal);
@@ -116,5 +150,5 @@ int main() {
     cusolverSpDestroy(solver);
     cusparseDestroyMatDescr(descrA);
 
-    return 0;
+    return 0;*/
 }
