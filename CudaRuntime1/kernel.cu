@@ -6,36 +6,115 @@
 //Matrix helper libraries
 #include <cublas_v2.h>
 #include <cufft.h>
+#include <cusparse.h>
+#include <cusolverSp.h>
+#include <vector>
 
-__global__ void addKernel(int *c, const int *a, const int *b)
-{
-    int i = threadIdx.x;
-    c[i%5] = a[i%5] + b[i%5];
-}
+// Solve a tiny SPD Poisson-like system
+int main() {
 
-int main()
-{
-    const int N = 4;
+    cusolverSpHandle_t solver;
+    cusolverSpCreate(&solver);
 
-    float h_a[N] = { 1,2,3,4 };
-    float h_b[N] = { 5,6,7,8 };
+    // -----------------------------
+    // Example matrix (SPD)
+    // 4x4 Poisson-like system
+    //
+    // A =
+    // [ 4 -1  0 -1 ]
+    // [-1  4 -1  0 ]
+    // [ 0 -1  4 -1 ]
+    // [-1  0 -1  4 ]
+    // -----------------------------
 
-    float* d_a, * d_b;
-    cudaMalloc(&d_a, N * sizeof(float));
-    cudaMalloc(&d_b, N * sizeof(float));
+    const int n = 4;
+    const int nnz = 12;
 
-    cudaMemcpy(d_a, h_a, N * sizeof(float), cudaMemcpyHostToDevice);
-    cudaMemcpy(d_b, h_b, N * sizeof(float), cudaMemcpyHostToDevice);
+    std::vector<int> hRowPtr = { 0, 3, 6, 9, 12 };
+    std::vector<int> hColInd = {
+        0,1,3,
+        0,1,2,
+        1,2,3,
+        0,2,3
+    };
 
-    cublasHandle_t handle;
-    cublasCreate(&handle);
+    std::vector<float> hVal = {
+        4,-1,-1,
+        -1,4,-1,
+        -1,4,-1,
+        -1,-1,4
+    };
 
-    float result;
-    cublasSdot(handle, N, d_a, 1, d_b, 1, &result);
+    std::vector<float> hB = { 1,2,3,4 };
+    std::vector<float> hX = { 0,0,0,0 };
 
-    std::cout << "Dot product = " << result << "\n";
+    // -----------------------------
+    // Device memory
+    // -----------------------------
+    int* dRowPtr, * dColInd;
+    float* dVal, * dB, * dX;
 
-    cublasDestroy(handle);
-    cudaFree(d_a);
-    cudaFree(d_b);
+    cudaMalloc(&dRowPtr, (n + 1) * sizeof(int));
+    cudaMalloc(&dColInd, nnz * sizeof(int));
+    cudaMalloc(&dVal, nnz * sizeof(float));
+    cudaMalloc(&dB, n * sizeof(float));
+    cudaMalloc(&dX, n * sizeof(float));
+
+    cudaMemcpy(dRowPtr, hRowPtr.data(), (n + 1) * sizeof(int), cudaMemcpyHostToDevice);
+    cudaMemcpy(dColInd, hColInd.data(), nnz * sizeof(int), cudaMemcpyHostToDevice);
+    cudaMemcpy(dVal, hVal.data(), nnz * sizeof(float), cudaMemcpyHostToDevice);
+    cudaMemcpy(dB, hB.data(), n * sizeof(float), cudaMemcpyHostToDevice);
+
+    // -----------------------------
+    // cuSOLVER beálllítások
+    // -----------------------------
+    //cusolverSpSetStream(solver, 0);
+
+    cusparseMatDescr_t descrA;
+    cusparseCreateMatDescr(&descrA);
+    /*
+    cusparseSetMatType(descrA, CUSPARSE_MATRIX_TYPE_GENERAL);
+    cusparseSetMatIndexBase(descrA, CUSPARSE_INDEX_BASE_ZERO);*/
+
+    // -----------------------------
+    // DIRECT SOLVE
+    // -----------------------------
+    int singularity = 0;
+
+    cusolverSpScsrlsvchol(
+        solver,
+        n,
+        nnz,
+        descrA,
+        dVal,
+        dRowPtr,
+        dColInd,
+        dB,
+        1e-6,
+        1,       
+        dX,
+        &singularity
+    );
+
+    // -----------------------------
+    // Copy result
+    // -----------------------------
+    cudaMemcpy(hX.data(), dX, n * sizeof(float), cudaMemcpyDeviceToHost);
+
+    std::cout << "Solution x:\n";
+    for (int i = 0; i < n; i++) {
+        std::cout << hX[i] << "\n";
+    }
+
+    // cleanup
+    cudaFree(dRowPtr);
+    cudaFree(dColInd);
+    cudaFree(dVal);
+    cudaFree(dB);
+    cudaFree(dX);
+
+    cusolverSpDestroy(solver);
+    cusparseDestroyMatDescr(descrA);
+
+    return 0;
 }
