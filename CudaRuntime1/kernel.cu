@@ -12,24 +12,73 @@
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
 
-__global__ void setVectors(const unsigned char* dimg, int w, int h, int c, int* dARowPtr, int* dAColInd, float* dAVal, float* dB, float* dH) {
+__global__ void setVectors(const unsigned char* dimg, float* dP, float* dQ, int w, int h, int c, int* dARowPtr, int* dAColInd, float* dAVal, float* dH) {
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
     int y = idx / w;
     int x = idx % w;
+    if (x >= w || y >= h) return;
     //dARowPtr beállítása
-    if (y < h && x < w && idx < w*h) {
-        dARowPtr[idx+1] = 4 * (idx + 1);
-        if (y == 0) dARowPtr[idx+1] -= (x+1 + 1);
-        else if (y == h - 1) dARowPtr[idx+1] -= (w + 2)+(y*2)+ (x + 1 + 1);
-        else {
-            dARowPtr[idx+1] -= (w + 2) + (y * 2);
-            if (x == 0) dARowPtr[idx + 1] += 1;
-        }
-        if (x == w - 1) dARowPtr[idx+1] -= 1;
-    }
-    //dAColInd beállítása
-    int hi = dARowPtr[idx + 1];
+    int top_missing = min(idx+1, w);
+    int bottom_missing = max(0, idx - (h - 1) * w + 1);
+    int left_missing = (idx / w) + 1;
+    int right_missing = idx / w + ((idx % w) == (w - 1));
+    dARowPtr[idx + 1] = 5 * (idx + 1) - top_missing - bottom_missing - left_missing - right_missing;
 
+    //dAColInd és dAVal beállítása
+    int hi = dARowPtr[idx + 1];
+    int neighbours = 1;
+    neighbours += (x > 0);
+    neighbours += (y > 0);
+    neighbours += (x < w - 1);
+    neighbours += (y < h - 1);
+    int nb2 = neighbours-1;
+
+    if (y > 0) {
+        dAColInd[hi - neighbours] = idx - w;
+        dAVal[hi - neighbours] = -1;
+        neighbours--;
+    }
+    if (x > 0) {
+        dAColInd[hi - neighbours] = idx - 1;
+        dAVal[hi - neighbours] = -1;
+        neighbours--;
+    }
+    dAColInd[hi - neighbours] = idx;
+    dAVal[hi - neighbours] = nb2;
+    neighbours--;
+    if (x < w - 1) {
+        dAColInd[hi - neighbours] = idx + 1;
+        dAVal[hi - neighbours] = -1;
+        neighbours--;
+    }
+    if (y < h-1) {
+        dAColInd[hi - neighbours] = idx + w;
+        dAVal[hi - neighbours] = -1;
+        neighbours--;
+    }
+    //dP és dQ gradiensek beállításaű
+    unsigned char R = dimg[idx * c];
+    unsigned char G = dimg[idx * c];
+    unsigned char B = dimg[idx * c];
+
+    float nx = 2.0f * (R / 255.0f) - 1.0f;
+    float ny = 2.0f * (G / 255.0f) - 1.0f;
+    float nz = 2.0f * (B / 255.0f) - 1.0f;
+
+    nz = fmaxf(nz, 1e-5f);
+
+    dP[idx] = -nx / nz;
+    dQ[idx] = -ny / nz;
+}
+__global__ void setDBVector(const float* dP, const float* dQ, int w, int h, float* dB) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    int y = idx / w;
+    int x = idx % w;
+    if (x >= w || y >= h) return;
+    if (x > 0 && y > 0) dB[idx] = (dP[idx] - dP[idx - w]) + (dP[idx] - dP[idx - 1]);
+    else if (x > 0 && y == 0) dB[idx] = (dP[idx] - dP[idx - w]) + (dP[idx + 1] - dP[idx]);
+    else if (x == 0 && y > 0) dB[idx] = (dP[idx + w] - dP[idx]) + (dP[idx] - dP[idx - 1]);
+    else if (x == 0 && y == 0) dB[idx] = (dP[idx + w] - dP[idx]) + (dP[idx + 1] - dP[idx]);
 }
 
 
@@ -62,12 +111,13 @@ int main() {
     hB.resize(n);
     std::vector<float> hH;
     hH.resize(n);
+    hH[0] = 0;
 
     // -----------------------------
     // Device memória lefoglalása és másolása
     // -----------------------------
     int* dARowPtr, * dAColInd;
-    float* dAVal, * dB, * dH;
+    float* dAVal, * dB, * dH, * dP, *dQ;
     unsigned char* dimg;
     
 
@@ -77,8 +127,11 @@ int main() {
     cudaMalloc(&dAVal, nnz * sizeof(float));
     cudaMalloc(&dB, n * sizeof(float));
     cudaMalloc(&dH, n * sizeof(float));
+    cudaMalloc(&dP, n * sizeof(float));
+    cudaMalloc(&dQ, n * sizeof(float));
 
     cudaMemcpy(dimg, img, n*c*sizeof(unsigned char), cudaMemcpyHostToDevice);
+    cudaMemcpy(dH, hH.data(), n*sizeof(float*), cudaMemcpyHostToDevice);
 
     // -----------------------------
     // A mátrix, illetve b vektor kiszámítása
@@ -86,15 +139,12 @@ int main() {
 
     int threadsPerBlock = 256;
     int numBlocks = (n + threadsPerBlock - 1) / threadsPerBlock;
-    setVectors << <numBlocks, threadsPerBlock >> > (dimg, w, h, c, dARowPtr, dAColInd, dAVal, dB, dH);
-    cudaMemcpy(hARowPtr.data(), dARowPtr, (n + 1) * sizeof(int), cudaMemcpyDeviceToHost);
-    for (int i = 0; i <= n; i++) {
-        std::cout << hARowPtr[i] <<" " << i << std::endl;
-    }
-
-    return 0;
-    /*
-
+    setVectors << <numBlocks, threadsPerBlock >> > (dimg, dP, dQ, w, h, c, dARowPtr, dAColInd, dAVal, dH);
+    setDBVector << <numBlocks, threadsPerBlock >> > (dP, dQ, w, h, dB);
+    
+    cudaFree(dP);
+    cudaFree(dQ);
+    cudaFree(dimg);
     // -----------------------------
     // cuSOLVER beálllítások
     // -----------------------------
@@ -120,20 +170,20 @@ int main() {
         n,
         nnz,
         descrA,
-        dVal,
-        dRowPtr,
-        dColInd,
+        dAVal,
+        dARowPtr,
+        dAColInd,
         dB,
         1e-6,
         1,       
-        dX,
+        dH,
         &singularity
     );
 
     // -----------------------------
     // Megoldás visszamásolása Host-ra
     // -----------------------------
-    cudaMemcpy(hH.data(), dX, n * sizeof(float), cudaMemcpyDeviceToHost);
+    cudaMemcpy(hH.data(), dH, n * sizeof(float), cudaMemcpyDeviceToHost);
 
     std::cout << "Solution x:\n";
     for (int i = 0; i < n; i++) {
@@ -141,14 +191,14 @@ int main() {
     }
 
     // lefoglalt címek felszabadítása
-    cudaFree(dRowPtr);
-    cudaFree(dColInd);
-    cudaFree(dVal);
+    cudaFree(dARowPtr);
+    cudaFree(dAColInd);
+    cudaFree(dAVal);
     cudaFree(dB);
-    cudaFree(dX);
+    cudaFree(dH);
 
     cusolverSpDestroy(solver);
     cusparseDestroyMatDescr(descrA);
 
-    return 0;*/
+    return 0;
 }
