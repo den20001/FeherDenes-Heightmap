@@ -1,11 +1,11 @@
 Lépések:
-1) Fájl beolvasása, megfelelő intervallumra hozás
-2) pixelenként kiszámítani a gradienseket (p(x,y) és q(x,y)). Ezt könnyű párhuzamosítani, mivel milliószor kell megtenni, de minden pixelre egyszerű, egymástól független műveletet kell elvégezni.
+1) Fájl beolvasása
+2) pixelenként megfelelő intervallumra hozás, kiszámítani a gradienseket (p(x,y) és q(x,y)). Ezt könnyű párhuzamosítani, mivel milliószor kell megtenni, de minden pixelre egyszerű, egymástól független műveletet kell elvégezni.
 
 cuBLAS megoldás:
 3) Cél olyan h magasságfüggvényt keresni, hogy (hx-p)^2+(hy-q)^2 integrálja, azaz h négyzetes eltérése minimális
 A*h = b Poisson rendszer felállítása.
-- A mátrix:=pixelek relációi, szomszédos pixelek 1, saját pixel -4, ritka mátrix. Széleken nem elérhető mind a 4 szomszéd
+- A mátrix:=pixelek relációi, szomszédos pixelek -1, saját pixel 4, ritka mátrix. Széleken nem elérhető mind a 4 szomszéd
 
 PROBLÉMA!
 A mátrix ha pl. 1000\*1000px méretű képet adunk, már 1,000,000\*1,000,000 integer lesz, ami terabyte-os nagyságrend. Ezt nyilvánvalóan nem tudjuk se létrehozni, se tárolni.
