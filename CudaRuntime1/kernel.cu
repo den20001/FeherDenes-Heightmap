@@ -15,7 +15,15 @@
 #include "stb_image.h"
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
-
+#define CHECK_CUDA(call)                                                   \
+do {                                                                       \
+    cudaError_t err = call;                                                \
+    if (err != cudaSuccess) {                                              \
+        std::cerr << "CUDA hiba: " << cudaGetErrorString(err)              \
+                  << " (" << __FILE__ << ":" << __LINE__ << ")\n";         \
+        std::exit(EXIT_FAILURE);                                           \
+    }                                                                      \
+} while (0)
 
 __global__ void setVectors(const unsigned char* dimg, float* dP, float* dQ, int w, int h, int c, int* dARowPtr, int* dAColInd, float* dAVal, float* dH) {
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
@@ -256,6 +264,12 @@ int main() {
     // -----------------------------
     // LER megoldása, QR módszerrel
     // -----------------------------
+    cudaEvent_t start, stop;
+    CHECK_CUDA(cudaEventCreate(&start));
+    CHECK_CUDA(cudaEventCreate(&stop));
+
+    CHECK_CUDA(cudaDeviceSynchronize());
+    CHECK_CUDA(cudaEventRecord(start));
     cusolverSpScsrlsvqr(
         solver,
         n,
@@ -270,6 +284,16 @@ int main() {
         dH,
         &singularity
     );
+    CHECK_CUDA(cudaEventRecord(stop));
+    CHECK_CUDA(cudaEventSynchronize(stop));
+
+    float ms = 0.0f;
+    CHECK_CUDA(cudaEventElapsedTime(&ms, start, stop));
+
+    CHECK_CUDA(cudaEventDestroy(start));
+    CHECK_CUDA(cudaEventDestroy(stop));
+    std::cout << "Time spent on solving with QR (ms): " << ms << std::endl;
+
     // -----------------------------
     // Megkapott vektort megfelelő intervallumra kell hozni, amihez tudni kell legkisebb és legnagyobb elemét
     // -----------------------------
@@ -328,6 +352,11 @@ int main() {
 
     cufftHandle plan_fwd, plan_inv;
 
+    CHECK_CUDA(cudaEventCreate(&start));
+    CHECK_CUDA(cudaEventCreate(&stop));
+
+    CHECK_CUDA(cudaDeviceSynchronize());
+    CHECK_CUDA(cudaEventRecord(start));
     cufftPlan2d(&plan_fwd, w, h, CUFFT_R2C);
     cufftPlan2d(&plan_inv, w, h, CUFFT_C2R);
 
@@ -338,7 +367,15 @@ int main() {
     apply_poisson_filter << <grid2, block2 >> > (d_F, w, h);
 
     cufftExecC2R(plan_inv, d_F, dHFFT);
+    CHECK_CUDA(cudaEventRecord(stop));
+    CHECK_CUDA(cudaEventSynchronize(stop));
 
+    ms = 0.0f;
+    CHECK_CUDA(cudaEventElapsedTime(&ms, start, stop));
+
+    CHECK_CUDA(cudaEventDestroy(start));
+    CHECK_CUDA(cudaEventDestroy(stop));
+    std::cout << "Time spent on solving with FFT (ms): " << ms;
     // -----------------------------
     // Megkapott vektort megfelelő intervallumra kell hozni, amihez tudni kell legkisebb és legnagyobb elemét
     // -----------------------------
