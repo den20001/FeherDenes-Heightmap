@@ -5,14 +5,17 @@
 #include <iostream>
 //Matrix helper libraries
 #include <cublas_v2.h>
-#include <cufft.h>
 #include <cusparse.h>
 #include <cusolverSp.h>
+#include <cufft.h>
+#include <cmath>
 #include <vector>
+//PNG helper libraries
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
+
 
 __global__ void setVectors(const unsigned char* dimg, float* dP, float* dQ, int w, int h, int c, int* dARowPtr, int* dAColInd, float* dAVal, float* dH) {
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
@@ -77,25 +80,43 @@ __global__ void setVectors(const unsigned char* dimg, float* dP, float* dQ, int 
     ny /= len;
     nz /= len;
 
-    nz = fmaxf(nz, 0.1f);
+    nz = fmaxf(nz, 0.05f);
 
     dP[idx] = -nx / nz;
     dQ[idx] = -ny / nz;
 }
-__global__ void setDBVector(const float* dP, const float* dQ, int w, int h, float* dB) {
+__global__ void setDBVector(const float* dP, const float* dQ, int w, int h, float* dB){
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
     if (idx >= w * h) return;
-    int y = idx / w;
+
     int x = idx % w;
-    float b = 0.0f;
-    if (x > 0) b += dP[idx] - dP[idx - 1];
-    if (y > 0) b += dP[idx] - dP[idx - w];
-    dB[idx] = b;
-    if (idx == 0) dB[idx] = 0.0f;
+    int y = idx / w;
+
+    float div = 0.0f;
+
+    // ∂p/∂x
+    if (x < w - 1)
+        div += dP[idx + 1] - dP[idx];
+    else
+        div += -dP[idx]; // Neumann boundary
+
+    if (x > 0)
+        div += dP[idx] - dP[idx - 1];
+
+    // ∂q/∂y
+    if (y < h - 1)
+        div += dQ[idx + w] - dQ[idx];
+    else
+        div += -dQ[idx];
+
+    if (y > 0)
+        div += dQ[idx] - dQ[idx - w];
+
+    dB[idx] = div;
 }
 __global__ void selectMinMax(float* dMin, float* dMax, int i, int n) {
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
-    if (idx * i + i / 2 > n) {
+    if (idx * i + i / 2 >= n) {
         return;
     }
     else {
@@ -103,17 +124,57 @@ __global__ void selectMinMax(float* dMin, float* dMax, int i, int n) {
         dMax[idx * i] = max(dMax[idx * i], dMax[idx * i + i / 2]);
     }
 }
-__global__ void heights_to_image(float* dH, unsigned char* output, float mini, float diff, int n) {
+__global__ void heights_to_image(float* dH, unsigned char* output, float mini, float diff, int n, bool flipheight) {
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
     if (idx > n) return;
     dH[idx] -= mini;
     dH[idx] /= diff;
     dH[idx] *= 255.0f;
-    dH[idx] -= 255.0f;
-    dH[idx] *= -1.0f;
+    if (flipheight) {
+        dH[idx] -= 255.0f;
+        dH[idx] *= -1;
+    }
+    if (dH[idx] > 255) dH[idx] = 255;
+    if (dH[idx] < 0) dH[idx] = 0;
+
     output[idx] = (unsigned char)dH[idx];
 }
+// ------------------------------
+// Spectral Poisson solver kernel
+// ------------------------------
+__global__ void apply_poisson_filter(
+    cufftComplex* F,
+    int Nx, int Ny)
+{
+    int kx = blockIdx.x * blockDim.x + threadIdx.x;
+    int ky = blockIdx.y * blockDim.y + threadIdx.y;
 
+    int Nx_c = Nx / 2 + 1;
+
+    if (kx >= Nx_c || ky >= Ny) return;
+
+    int idx = ky * Nx_c + kx;
+
+    float wx = 2.0f * 3.141592654 * kx / Nx;
+    float wy = 2.0f * 3.141592654 * ky / Ny;
+
+    float lambda =
+        -4.0f +
+        2.0f * cosf(wx) +
+        2.0f * cosf(wy);
+
+    // DC mode fix (singular)
+    if (kx == 0 && ky == 0) {
+        F[idx].x = 0.0f;
+        F[idx].y = 0.0f;
+        return;
+    }
+
+    float inv_lambda = 1.0f / lambda;
+
+    F[idx].x *= inv_lambda;
+    F[idx].y *= inv_lambda;
+}
 int main() {
 
     
@@ -222,7 +283,7 @@ int main() {
         int threadsPerBlock = 256;
         int numBlocks = ((n/i) + threadsPerBlock - 1) / threadsPerBlock;
         selectMinMax << <numBlocks, threadsPerBlock >> > (dMin, dMax, i, n);
-        
+        cudaDeviceSynchronize();
     }
     std::vector<float> hMin, hMax;
     hMin.resize(n); hMax.resize(n);
@@ -241,25 +302,92 @@ int main() {
     threadsPerBlock = 256;
     numBlocks = (n + threadsPerBlock - 1) / threadsPerBlock;
 
-    heights_to_image << <numBlocks, threadsPerBlock >> > (dH, d_output_image, mini, diff, n);
+    heights_to_image << <numBlocks, threadsPerBlock >> > (dH, d_output_image, mini, diff, n, false);
     cudaMemcpy(output_image.data(), d_output_image, n * sizeof(unsigned char), cudaMemcpyDeviceToHost);
 
-
+    cudaDeviceSynchronize();
     // -----------------------------
     // Megoldás visszamásolása Host-ra
     // -----------------------------
     stbi_write_png(
-        "output.png",
+        "outputDirect.png",
         w,
         h,
         1,
         output_image.data(),
         w * 1
     );
-    std::cout << std::endl;
 
+    // Eddig tartott a direkt megoldás, innentől FFT
+
+    float* dHFFT;
+    cufftComplex* d_F;
+
+    cudaMalloc(&dHFFT, n * sizeof(float));
+    cudaMalloc(&d_F, w * (h / 2 + 1) * sizeof(cufftComplex));
+
+    cufftHandle plan_fwd, plan_inv;
+
+    cufftPlan2d(&plan_fwd, w, h, CUFFT_R2C);
+    cufftPlan2d(&plan_inv, w, h, CUFFT_C2R);
+
+    cufftExecR2C(plan_fwd, dB, d_F);
+
+    dim3 block2(16, 16);
+    dim3 grid2((w / 2 + 1 + 15) / 16, (h + 15) / 16);
+    apply_poisson_filter << <grid2, block2 >> > (d_F, w, h);
+
+    cufftExecC2R(plan_inv, d_F, dHFFT);
+
+    // -----------------------------
+    // Megkapott vektort megfelelő intervallumra kell hozni, amihez tudni kell legkisebb és legnagyobb elemét
+    // -----------------------------
+    cudaMalloc(&dMin, n * sizeof(float));
+    cudaMalloc(&dMax, n * sizeof(float));
+    cudaMemcpy(dMin, dHFFT, n * sizeof(float), cudaMemcpyDeviceToDevice);
+    cudaMemcpy(dMax, dHFFT, n * sizeof(float), cudaMemcpyDeviceToDevice);
+    for (int step = 2; step <= n; step *= 2)
+    {
+        int comparisons = (n + step - 1) / step;
+        int threadsPerBlock = 256;
+        int numBlocks = (comparisons + threadsPerBlock - 1) / threadsPerBlock;
+        selectMinMax << <numBlocks, threadsPerBlock >> > (dMin, dMax, step, n);
+        cudaDeviceSynchronize();
+    }
+    cudaMemcpy(hMin.data(), dMin, n * sizeof(float), cudaMemcpyDeviceToHost);
+    cudaMemcpy(hMax.data(), dMax, n * sizeof(float), cudaMemcpyDeviceToHost);
+    cudaFree(dMin);
+    cudaFree(dMax);
+
+    mini = hMin[0];
+    maxi = hMax[0];
+
+    diff = maxi - mini;
+    cudaMalloc(&d_output_image, n * sizeof(unsigned char));
+    threadsPerBlock = 256;
+    numBlocks = (n + threadsPerBlock - 1) / threadsPerBlock;
+
+    heights_to_image << <numBlocks, threadsPerBlock >> > (dHFFT, d_output_image, mini, diff, n, false);
+    cudaMemcpy(output_image.data(), d_output_image, n * sizeof(unsigned char), cudaMemcpyDeviceToHost);
+    
+    // --------------------------
+    // 7. Kép kirajzolása
+    // --------------------------
+
+    stbi_write_png(
+        "outputFFT.png",
+        w,
+        h,
+        1,
+        output_image.data(),
+        w * 1
+    );
 
     // lefoglalt címek felszabadítása
+    cufftDestroy(plan_fwd);
+    cufftDestroy(plan_inv);
+    cudaFree(dHFFT);
+    cudaFree(d_F);
     cudaFree(dARowPtr);
     cudaFree(dAColInd);
     cudaFree(dAVal);
