@@ -1,4 +1,4 @@
-﻿
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     
 #include "cuda_runtime.h"
 #include "device_launch_parameters.h"
 #include <stdio.h>
@@ -11,6 +11,8 @@
 #include <vector>
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "stb_image_write.h"
 
 __global__ void setVectors(const unsigned char* dimg, float* dP, float* dQ, int w, int h, int c, int* dARowPtr, int* dAColInd, float* dAVal, float* dH) {
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
@@ -61,8 +63,6 @@ __global__ void setVectors(const unsigned char* dimg, float* dP, float* dQ, int 
         dAColInd[0] = 0;
         dAVal[0] = 1;
     }
-
-
     //dP és dQ gradiensek beállítása
     unsigned char R = dimg[idx * c];
     unsigned char G = dimg[idx * c + 1];
@@ -77,22 +77,42 @@ __global__ void setVectors(const unsigned char* dimg, float* dP, float* dQ, int 
     ny /= len;
     nz /= len;
 
-    nz = fmaxf(nz, 0.05f);
+    nz = fmaxf(nz, 0.1f);
 
     dP[idx] = -nx / nz;
     dQ[idx] = -ny / nz;
 }
 __global__ void setDBVector(const float* dP, const float* dQ, int w, int h, float* dB) {
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= w * h) return;
     int y = idx / w;
     int x = idx % w;
-    if (x >= w || y >= h) return;
-    if (x > 0 && y > 0) dB[idx] = (dP[idx] - dP[idx - w]) + (dQ[idx] - dQ[idx - 1]);
-    else if (x > 0 && y == 0) dB[idx] = (dP[idx] - dP[idx - w]) + (dQ[idx + 1] - dQ[idx]);
-    else if (x == 0 && y > 0) dB[idx] = (dP[idx + w] - dP[idx]) + (dQ[idx] - dQ[idx - 1]);
-    else if (x == 0 && y == 0) dB[idx] = 0;
+    float b = 0.0f;
+    if (x > 0) b += dP[idx] - dP[idx - 1];
+    if (y > 0) b += dP[idx] - dP[idx - w];
+    dB[idx] = b;
+    if (idx == 0) dB[idx] = 0.0f;
 }
-
+__global__ void selectMinMax(float* dMin, float* dMax, int i, int n) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx * i + i / 2 > n) {
+        return;
+    }
+    else {
+        dMin[idx * i] = min(dMin[idx * i], dMin[idx * i + i / 2]);
+        dMax[idx * i] = max(dMax[idx * i], dMax[idx * i + i / 2]);
+    }
+}
+__global__ void heights_to_image(float* dH, unsigned char* output, float mini, float diff, int n) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx > n) return;
+    dH[idx] -= mini;
+    dH[idx] /= diff;
+    dH[idx] *= 255.0f;
+    dH[idx] -= 255.0f;
+    dH[idx] *= -1.0f;
+    output[idx] = (unsigned char)dH[idx];
+}
 
 int main() {
 
@@ -152,20 +172,10 @@ int main() {
     int threadsPerBlock = 256;
     int numBlocks = (n + threadsPerBlock - 1) / threadsPerBlock;
     setVectors << <numBlocks, threadsPerBlock >> > (dimg, dP, dQ, w, h, c, dARowPtr, dAColInd, dAVal, dH);
-    setDBVector << <numBlocks, threadsPerBlock >> > (dP, dQ, w, h, dB);
-    cudaMemcpy(hARowPtr.data(), dARowPtr, (n+1) * sizeof(int), cudaMemcpyDeviceToHost);
-    cudaMemcpy(hAColInd.data(), dAColInd, (nnz) * sizeof(int), cudaMemcpyDeviceToHost);
-    cudaMemcpy(hAVal.data(), dAVal, (nnz) * sizeof(float), cudaMemcpyDeviceToHost);
-    cudaMemcpy(hB.data(), dB, (n) * sizeof(float), cudaMemcpyDeviceToHost);
-    int j = 0;
-    for (int i = 0; i < 1000; i++) {
-        std::cout << hAColInd[i] << " " << hAVal[i] << ";";
-        if (std::find(hARowPtr.begin(), hARowPtr.end(), i+1) != hARowPtr.end()) {
-            std::cout << " = " << hB[j] <<"\n";
-            j++;
-        }
-    }
+    cudaDeviceSynchronize();
 
+    setDBVector << <numBlocks, threadsPerBlock >> > (dP, dQ, w, h, dB);
+    //debug rész
 
     cudaFree(dP);
     cudaFree(dQ);
@@ -174,24 +184,18 @@ int main() {
     // -----------------------------
     // cuSOLVER beálllítások
     // -----------------------------
-
     cusolverSpHandle_t solver;
-    cusolverSpCreate(&solver);
-
-    cusolverSpSetStream(solver, 0);
-
     cusparseMatDescr_t descrA;
+    cusolverSpCreate(&solver);
+    cusolverSpSetStream(solver, 0);
     cusparseCreateMatDescr(&descrA);
-    
     cusparseSetMatType(descrA, CUSPARSE_MATRIX_TYPE_GENERAL);
     cusparseSetMatIndexBase(descrA, CUSPARSE_INDEX_BASE_ZERO);
-
+    int singularity = -1;
     // -----------------------------
-    // LER megoldása
+    // LER megoldása, QR módszerrel
     // -----------------------------
-    int singularity = 0;
-
-    cusolverSpScsrlsvchol(
+    cusolverSpScsrlsvqr(
         solver,
         n,
         nnz,
@@ -201,20 +205,57 @@ int main() {
         dAColInd,
         dB,
         1e-6,
-        1,       
+        0,       
         dH,
         &singularity
     );
+    // -----------------------------
+    // Megkapott vektort megfelelő intervallumra kell hozni, amihez tudni kell legkisebb és legnagyobb elemét
+    // -----------------------------
+    float* dMin, *dMax;
+    cudaMalloc(&dMin, n * sizeof(float));
+    cudaMalloc(&dMax, n * sizeof(float));
+    cudaMemcpy(dMin, dH, n*sizeof(float), cudaMemcpyDeviceToDevice);
+    cudaMemcpy(dMax, dH, n * sizeof(float), cudaMemcpyDeviceToDevice);
+    float mini; float maxi;
+    for (int i = 2; i < n; i *= 2) {
+        int threadsPerBlock = 256;
+        int numBlocks = ((n/i) + threadsPerBlock - 1) / threadsPerBlock;
+        selectMinMax << <numBlocks, threadsPerBlock >> > (dMin, dMax, i, n);
+        
+    }
+    std::vector<float> hMin, hMax;
+    hMin.resize(n); hMax.resize(n);
+    cudaMemcpy(hMin.data(), dMin, n * sizeof(float), cudaMemcpyDeviceToHost);
+    cudaMemcpy(hMax.data(), dMax, n * sizeof(float), cudaMemcpyDeviceToHost);
+    cudaFree(dMin);
+    cudaFree(dMax);
+
+    mini = hMin[0];
+    maxi = hMax[0];
+
+    float diff = maxi - mini;
+    std::vector<unsigned char> output_image(n * 1);//1, mivel GrayScale image-t készítünk
+    unsigned char* d_output_image;
+    cudaMalloc(&d_output_image, n * sizeof(unsigned char));
+    threadsPerBlock = 256;
+    numBlocks = (n + threadsPerBlock - 1) / threadsPerBlock;
+
+    heights_to_image << <numBlocks, threadsPerBlock >> > (dH, d_output_image, mini, diff, n);
+    cudaMemcpy(output_image.data(), d_output_image, n * sizeof(unsigned char), cudaMemcpyDeviceToHost);
+
 
     // -----------------------------
     // Megoldás visszamásolása Host-ra
     // -----------------------------
-    cudaMemcpy(hH.data(), dH, n * sizeof(float), cudaMemcpyDeviceToHost);
-
-    std::cout << "Solution x:\n";
-    for (int i = 0; i < n; i++) {
-        std::cout << hH[i] << "\n";
-    }
+    stbi_write_png(
+        "output.png",
+        w,
+        h,
+        1,
+        output_image.data(),
+        w * 1
+    );
     std::cout << std::endl;
 
 
@@ -224,9 +265,7 @@ int main() {
     cudaFree(dAVal);
     cudaFree(dB);
     cudaFree(dH);
-
     cusolverSpDestroy(solver);
     cusparseDestroyMatDescr(descrA);
-    
     return 0;
-}
+}                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             
