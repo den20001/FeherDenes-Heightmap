@@ -15,6 +15,7 @@
 #include "stb_image.h"
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
+
 #define CHECK_CUDA(call)                                                   \
 do {                                                                       \
     cudaError_t err = call;                                                \
@@ -96,22 +97,18 @@ __global__ void setVectors(const unsigned char* dimg, float* dP, float* dQ, int 
 __global__ void setDBVector(const float* dP, const float* dQ, int w, int h, float* dB){
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
     if (idx >= w * h) return;
-
     int x = idx % w;
     int y = idx / w;
-
     float div = 0.0f;
 
-    // ∂p/∂x
     if (x < w - 1)
         div += dP[idx + 1] - dP[idx];
     else
-        div += -dP[idx]; // Neumann boundary
+        div += -dP[idx]; // Neumann határkezelés
 
     if (x > 0)
         div += dP[idx] - dP[idx - 1];
 
-    // ∂q/∂y
     if (y < h - 1)
         div += dQ[idx + w] - dQ[idx];
     else
@@ -150,21 +147,19 @@ __global__ void heights_to_image(float* dH, unsigned char* output, float mini, f
 // ------------------------------
 // Spectral Poisson solver kernel
 // ------------------------------
-__global__ void apply_poisson_filter(
-    cufftComplex* F,
-    int Nx, int Ny)
+__global__ void apply_poisson_filter(cufftComplex* F, int w, int h)
 {
     int kx = blockIdx.x * blockDim.x + threadIdx.x;
     int ky = blockIdx.y * blockDim.y + threadIdx.y;
 
-    int Nx_c = Nx / 2 + 1;
+    int Nx_c = w / 2 + 1;
 
-    if (kx >= Nx_c || ky >= Ny) return;
+    if (kx >= Nx_c || ky >= h) return;
 
     int idx = ky * Nx_c + kx;
 
-    float wx = 2.0f * 3.141592654 * kx / Nx;
-    float wy = 2.0f * 3.141592654 * ky / Ny;
+    float wx = 2.0f * 3.141592654 * kx / w;
+    float wy = 2.0f * 3.141592654 * ky / h;
 
     float lambda =
         -4.0f +
@@ -183,6 +178,7 @@ __global__ void apply_poisson_filter(
     F[idx].x *= inv_lambda;
     F[idx].y *= inv_lambda;
 }
+
 int main() {
 
     

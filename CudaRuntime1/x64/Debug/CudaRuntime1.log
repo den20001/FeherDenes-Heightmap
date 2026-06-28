@@ -20,7 +20,7 @@ C:\Users\deni2\source\repos\FeherDenes-Heightmap1\CudaRuntime1\stb_image.h(6973)
               ^
   
   kernel.cu
-  tmpxft_000054ec_00000000-7_kernel.cudafe1.cpp
+  tmpxft_00006e64_00000000-7_kernel.cudafe1.cpp
 C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.3\include\cusparse.h(434): warning C4996: 'csric02Info_t': The type will be removed in the next major release
 C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.3\include\cusparse.h(438): warning C4996: 'csric02Info_t': The type will be removed in the next major release
 C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.3\include\cusparse.h(442): warning C4996: 'bsric02Info_t': The type will be removed in the next major release
@@ -234,11 +234,11 @@ C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.3\include\cusparse.h(4929
 C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.3\include\cusparse.h(6242): warning C4996: 'cusparseSpMMOpPlan_t': The type will be removed in the next major release
 C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.3\include\cusparse.h(6261): warning C4996: 'cusparseSpMMOpPlan_t': The type will be removed in the next major release
 C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.3\include\cusparse.h(6266): warning C4996: 'cusparseSpMMOpPlan_t': The type will be removed in the next major release
-C:\Users\deni2\source\repos\FeherDenes-Heightmap1\CudaRuntime1\kernel.cu(273): warning C4305: 'argument': truncation from 'double' to 'float'
-C:\Users\deni2\source\repos\FeherDenes-Heightmap1\CudaRuntime1\kernel.cu(258): warning C4996: 'cusolverSpCreate': please use cuDSS instead
-C:\Users\deni2\source\repos\FeherDenes-Heightmap1\CudaRuntime1\kernel.cu(259): warning C4996: 'cusolverSpSetStream': please use cuDSS instead
-C:\Users\deni2\source\repos\FeherDenes-Heightmap1\CudaRuntime1\kernel.cu(273): warning C4996: 'cusolverSpScsrlsvqr': was declared deprecated
-C:\Users\deni2\source\repos\FeherDenes-Heightmap1\CudaRuntime1\kernel.cu(433): warning C4996: 'cusolverSpDestroy': please use cuDSS instead
+C:\Users\deni2\source\repos\FeherDenes-Heightmap1\CudaRuntime1\kernel.cu(269): warning C4305: 'argument': truncation from 'double' to 'float'
+C:\Users\deni2\source\repos\FeherDenes-Heightmap1\CudaRuntime1\kernel.cu(254): warning C4996: 'cusolverSpCreate': please use cuDSS instead
+C:\Users\deni2\source\repos\FeherDenes-Heightmap1\CudaRuntime1\kernel.cu(255): warning C4996: 'cusolverSpSetStream': please use cuDSS instead
+C:\Users\deni2\source\repos\FeherDenes-Heightmap1\CudaRuntime1\kernel.cu(269): warning C4996: 'cusolverSpScsrlsvqr': was declared deprecated
+C:\Users\deni2\source\repos\FeherDenes-Heightmap1\CudaRuntime1\kernel.cu(429): warning C4996: 'cusolverSpDestroy': please use cuDSS instead
   CudaRuntime1.vcxproj -> C:\Users\deni2\source\repos\FeherDenes-Heightmap1\x64\Debug\CudaRuntime1.exe
   'pwsh.exe' is not recognized as an internal or external command,
   operable program or batch file.
