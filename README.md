@@ -15,5 +15,9 @@ Helyette: cuSPARSE és cuBLAS segítségével egy ritka A mátrixot hozunk létr
 - h: magasságfüggvény, ezt keressük
 - b:= ∂x/∂p​ + ∂y/∂q​, gyakorlatban (p(i,j)-p(i-1,j))+(q(i,j)-q(i,j-1)). Széleknél ez nem biztos lehetséges, i és i-1 helyett i+1 és i-vel számolunk (j hasonlóan).
 4) megoldani ezt az egyenletrendszert. Ezt a feladat engedi GPU könyvtárak segítségével
+ezt két módszerrel is kéri a feladat
+- Direkt megoldás: cusolver, QR megoldás
+- Inverz FFT (cuFFT), [https://webdocs.cs.ualberta.ca/~vis/courses/CompVis/readings/photometric/FrankotIntegrpami88.pdf](alapján)
+
 5) h bármilyen számokat tartalmazhat, megfelelő intervallumra kell őket hozni. Ehhez megkeressük h minimumár, maximumár, és lineáris transzformáljuk 0-1 intervallumra. Ezt lehet párhuzamosítani (mind a maximum és minimum érték keresését, mind a pixelenkénti transzformációt)
 6) kirajzoljuk az eredményt, remélhetőleg helyes
