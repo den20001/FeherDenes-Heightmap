@@ -17,7 +17,7 @@ Helyette: cuSPARSE és cuBLAS segítségével egy ritka A mátrixot hozunk létr
 4) megoldani ezt az egyenletrendszert. Ezt a feladat engedi GPU könyvtárak segítségével
 ezt két módszerrel is kéri a feladat
 - Direkt megoldás: cusolver, QR megoldás
-- Inverz FFT (cuFFT), [https://webdocs.cs.ualberta.ca/~vis/courses/CompVis/readings/photometric/FrankotIntegrpami88.pdf](alapján)
+- Inverz FFT (cuFFT), [alapján](https://webdocs.cs.ualberta.ca/~vis/courses/CompVis/readings/photometric/FrankotIntegrpami88.pdf)
 
 5) h bármilyen számokat tartalmazhat, megfelelő intervallumra kell őket hozni. Ehhez megkeressük h minimumár, maximumár, és lineáris transzformáljuk 0-1 intervallumra. Ezt lehet párhuzamosítani (mind a maximum és minimum érték keresését, mind a pixelenkénti transzformációt)
 6) kirajzoljuk az eredményt, remélhetőleg helyes
