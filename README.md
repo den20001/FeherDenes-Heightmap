@@ -13,7 +13,7 @@ The “traditional” solution is that a Poisson-system is established, where th
 
 
 
-Lépések:
+**Megoldás lépései:**
 1) Fájl beolvasása
 2) pixelenként megfelelő intervallumra hozás, kiszámítani a gradienseket (p(x,y) és q(x,y)). Ezt könnyű párhuzamosítani, mivel milliószor kell megtenni, de minden pixelre egyszerű, egymástól független műveletet kell elvégezni.
 
@@ -31,11 +31,11 @@ Helyette: cuSPARSE és cuBLAS segítségével egy ritka A mátrixot hozunk létr
 - b:= ∂x/∂p​ + ∂y/∂q​, gyakorlatban (p(i,j)-p(i-1,j))+(q(i,j)-q(i,j-1)). Széleknél ez nem biztos lehetséges, i és i-1 helyett i+1 és i-vel számolunk (j hasonlóan).
 4) megoldani ezt az egyenletrendszert. Ezt a feladat engedi GPU könyvtárak segítségével
 ezt két módszerrel is kéri a feladat
-- Direkt megoldás: cusolver, QR felbontással
-- Inverz FFT (cuFFT), [alapján](https://webdocs.cs.ualberta.ca/~vis/courses/CompVis/readings/photometric/FrankotIntegrpami88.pdf)
+- Direkt megoldás: én esetemben cusolver, QR felbontással használtam
+- Inverz FFT (cuFFT), [a csatolt dokumentum alapján](https://webdocs.cs.ualberta.ca/~vis/courses/CompVis/readings/photometric/FrankotIntegrpami88.pdf)
 
-5) h bármilyen számokat tartalmazhat, megfelelő intervallumra kell őket hozni. Ehhez megkeressük h minimumár, maximumár, és lineáris transzformáljuk 0-1 intervallumra. Ezt lehet párhuzamosítani (mind a maximum és minimum érték keresését, mind a pixelenkénti transzformációt)
-6) kirajzoljuk az eredményt, remélhetőleg helyes
+5) h bármilyen számokat tartalmazhat, megfelelő intervallumra kell őket hozni. Ehhez megkeressük h minimumát, maximumát, és lineáris transzformáljuk 0-1 intervallumra. Ezt lehet párhuzamosítani (mind a maximum és minimum érték keresését redukcióval, mind a pixelenkénti transzformációt)
+6) kirajzoljuk az eredményt
 
 Eredmények:
 
@@ -47,4 +47,4 @@ Eredmények:
 | 512x512    | N/A    | 5ms    |
 | 1024x1024  | N/A    | 10ms   |
 
-Ennél nagyobb képekre nem ad helyes megoldást egyik módszer se a jelenlegi verzió
+Ennél nagyobb képekre nem ad helyes megoldást egyik módszer se a jelenlegi verzióban
