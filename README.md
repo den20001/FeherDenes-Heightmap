@@ -50,11 +50,14 @@ Eredmények:
 For larger pictures, the solving algorithms don't quite function correctly, and thus give wrong, or no results
 
 Starting normal map
+
 <img width="256" height="256" alt="image" src="https://github.com/user-attachments/assets/753efc41-aae5-47d1-b364-50f0e68f817a" />
 
 Direct solution
+
 <img width="256" height="256" alt="outputDirect" src="https://github.com/user-attachments/assets/9eb28241-df5e-4042-9b41-082716412203" />
 
 Inverse FFT Solution
+
 <img width="256" height="256" alt="outputFFT" src="https://github.com/user-attachments/assets/e9de1e40-1990-4e23-82ce-0770eddbf36e" />
 
