@@ -1,4 +1,4 @@
-Feladatleírás (angol nyelven)
+Task description
 
 In Computer Graphics the micro geometry is rendered with the help of Normal Map textures. The pixels of a normal map describe normal coordinates, so when it is applied to a rendered surface, the surface normal can be perturbed by the fetched coordinates in Frenet-frame. It is wide-spread method, but has some drawbacks. Therefore nowadays Height Map representation is used. It means that instead of normal vectors, the texture simply contains a height perturbation in surface normal direction. The normal map can be computed on-the-fly by numerical derivation.
 
@@ -13,33 +13,33 @@ The “traditional” solution is that a Poisson-system is established, where th
 
 
 
-**Megoldás lépései:**
-1) Fájl beolvasása
-2) pixelenként megfelelő intervallumra hozás, kiszámítani a gradienseket (p(x,y) és q(x,y)). Ezt könnyű párhuzamosítani, mivel milliószor kell megtenni, de minden pixelre egyszerű, egymástól független műveletet kell elvégezni.
+**Solution steps:**
+1) Read the file
+2) per pixel bring the values to the 0-1 interval, calculate gradients (p(x,y) és q(x,y)). This is easy to parralelize, as it has to be done independently for millions of pixels
 
-cuBLAS megoldás:
-3) Cél olyan h magasságfüggvényt keresni, hogy (hx-p)^2+(hy-q)^2 integrálja, azaz h négyzetes eltérése minimális
-A*h = b Poisson rendszer felállítása.
-- A mátrix:=pixelek relációi, szomszédos pixelek -1, saját pixel 4, ritka mátrix. Széleken nem elérhető mind a 4 szomszéd
+cuBLAS solution:
+3) Goal is to create an h height function where integral of (hx-p)^2+(hy-q)^2, so h the height's squared deviation is minimal
+Construct an A*h = b Poisson system.
+- A matrix:= relation of neightbouring pixels, neighbouring pixels get -1, while our owwn gets +4. Adjusted on the edges, as they of course don't have 4 neighbours
 
-PROBLÉMA!
-A mátrix ha pl. 1000\*1000px méretű képet adunk, már 1,000,000\*1,000,000 integer lesz, ami terabyte-os nagyságrend. Ezt nyilvánvalóan nem tudjuk se létrehozni, se tárolni.
+PROBLEM!
+The matrix at for example 1000\*1000px size picture, already contains 1,000,000\*1,000,000 integers, which is would take terabytes to store, which obviously is not practical
 
-Helyette: cuSPARSE és cuBLAS segítségével egy ritka A mátrixot hozunk létre, amit CSR (Compressed Sparse Row)-ként tárolunk
+Instead: with the help of cuSPARSE and cuBLAS construct sparse A matrix, using CSR (Compressed Sparse Row)
 
-- h: magasságfüggvény, ezt keressük
-- b:= ∂x/∂p​ + ∂y/∂q​, gyakorlatban (p(i,j)-p(i-1,j))+(q(i,j)-q(i,j-1)). Széleknél ez nem biztos lehetséges, i és i-1 helyett i+1 és i-vel számolunk (j hasonlóan).
-4) megoldani ezt az egyenletrendszert. Ezt a feladat engedi GPU könyvtárak segítségével
-ezt két módszerrel is kéri a feladat
-- Direkt megoldás: én esetemben cusolver, QR felbontással használtam
-- Inverz FFT (cuFFT), [a csatolt dokumentum alapján](https://webdocs.cs.ualberta.ca/~vis/courses/CompVis/readings/photometric/FrankotIntegrpami88.pdf)
+- h: height function, our solution
+- b:= ∂x/∂p​ + ∂y/∂q​, in practice (p(i,j)-p(i-1,j))+(q(i,j)-q(i,j-1)). At the edges and corners as there aren't 4 neighbours instead of i and i-1 we use i+1 és i-vel (other edges similarly).
+4) Solve this equation. The original task allows the use of helper libraries for this 
+We are gonna implement, then compare 2 different methods
+- Direct solution: in my case cusolver, with QR decomposition
+- Inverse FFT (cuFFT), [based on this document](https://webdocs.cs.ualberta.ca/~vis/courses/CompVis/readings/photometric/FrankotIntegrpami88.pdf)
 
-5) h bármilyen számokat tartalmazhat, megfelelő intervallumra kell őket hozni. Ehhez megkeressük h minimumát, maximumát, és lineáris transzformáljuk 0-1 intervallumra. Ezt lehet párhuzamosítani (mind a maximum és minimum érték keresését redukcióval, mind a pixelenkénti transzformációt)
-6) kirajzoljuk az eredményt
+5) h can now contain any numbers, so they have to be brought to a displayable interval. For this, we look for the minimum and maximum of h, and then linearly transform all pixels. This can be parralelized (maximum and minimum search with reduction, and then transform pixel by pixel)
+6) Draw the results
 
 Eredmények:
 
-| méret      | direct | IFFT   |
+| size       | direct | IFFT   |
 | ---------- | ------ | ------ |
 | 64x64      | 50ms   | 4ms    |
 | 128x128    | 300ms  | 4ms    |
@@ -47,4 +47,14 @@ Eredmények:
 | 512x512    | N/A    | 5ms    |
 | 1024x1024  | N/A    | 10ms   |
 
-Ennél nagyobb képekre nem ad helyes megoldást egyik módszer se a jelenlegi verzióban
+For larger pictures, the solving algorithms don't quite function correctly, and thus give wrong, or no results
+
+Starting normal map
+<img width="256" height="256" alt="image" src="https://github.com/user-attachments/assets/753efc41-aae5-47d1-b364-50f0e68f817a" />
+
+Direct solution
+<img width="256" height="256" alt="outputDirect" src="https://github.com/user-attachments/assets/9eb28241-df5e-4042-9b41-082716412203" />
+
+Inverse FFT Solution
+<img width="256" height="256" alt="outputFFT" src="https://github.com/user-attachments/assets/e9de1e40-1990-4e23-82ce-0770eddbf36e" />
+
